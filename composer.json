@@ -1,0 +1,51 @@
+{
+    "name": "saccharine/templates",
+    "description": "Format-agnostic template versioning, context resolution, and hydration engine for Laravel",
+    "license": "MIT",
+    "keywords": ["laravel", "templates", "hydration", "versioning"],
+    "type": "library",
+    "require": {
+        "php": "^8.4",
+        "illuminate/support": "^13.0"
+    },
+    "suggest": {
+        "spatie/laravel-data": "Allows passing typed Data objects directly into TemplateContext slots.",
+        "filament/filament": "Optional admin UI integration for managing templates and versions."
+    },
+    "require-dev": {
+        "orchestra/testbench": "^10.0 || ^11.1",
+        "pestphp/pest": "^4.7",
+        "pestphp/pest-plugin-laravel": "^4.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Saccharine\\Templates\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Saccharine\\Templates\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Saccharine\\Templates\\TemplatesServiceProvider"
+            ]
+        }
+    },
+    "authors": [
+        {
+            "name": "Matthew Wegner",
+            "email": "mwegner@proton.me"
+        }
+    ],
+    "scripts": {
+        "test": "@php vendor/bin/pest --colors=always"
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}
