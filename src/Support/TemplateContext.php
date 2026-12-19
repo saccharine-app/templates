@@ -28,6 +28,24 @@ class TemplateContext
     }
 
     /**
+     * Return a new TemplateContext with additional slots merged in,
+     * leaving the original context untouched.
+     *
+     * @param  self|array<string, mixed>  $other
+     */
+    public function merge(self|array $other): self
+    {
+        $clone = clone $this;
+        $incoming = $other instanceof self ? $other->slots : $other;
+
+        foreach ($incoming as $namespace => $value) {
+            $clone->slots[(string) $namespace] = $value;
+        }
+
+        return $clone;
+    }
+
+    /**
      * Nested array for Blade / HTML / Email templates:
      * e.g., {{ $order['reference'] }} or {{ $client['name'] }}
      *
