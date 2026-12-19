@@ -18,3 +18,14 @@ it('stores namespaced slots and flattens them with dot notation', function () {
         'client.name' => 'Acme Corp',
     ]);
 });
+
+it('merges contexts immutably without mutating the base context', function () {
+    $base = (new TemplateContext())
+        ->add('client', ['name' => 'Acme Corp']);
+
+    $extended = $base->merge(['extra' => ['fee' => 15.00]]);
+
+    expect($base->has('extra'))->toBeFalse()
+        ->and($extended->has('client'))->toBeTrue()
+        ->and($extended->get('extra'))->toBe(['fee' => 15.00]);
+});
