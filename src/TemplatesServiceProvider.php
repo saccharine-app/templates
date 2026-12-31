@@ -24,6 +24,8 @@ class TemplatesServiceProvider extends ServiceProvider
         $this->app->singleton(TemplateEngine::class, function ($app) {
             return new TemplateEngine($app->make(TemplateDriverRegistry::class));
         });
+
+        $this->app->singleton(TemplateVersionManager::class);
     }
 
     public function boot(): void
