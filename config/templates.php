@@ -25,4 +25,15 @@ return [
         'blade' => \Saccharine\Templates\Drivers\BladeTemplateDriver::class,
         'markdown' => \Saccharine\Templates\Drivers\MarkdownTemplateDriver::class,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ambient Context Providers
+    |--------------------------------------------------------------------------
+    |
+    | Optional namespace => provider class mappings evaluated lazily when
+    | templates or batch runs request ambient context.
+    |
+    */
+    'ambient_providers' => [],
 ];

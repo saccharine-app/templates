@@ -4,6 +4,7 @@ namespace Saccharine\Templates;
 
 use Illuminate\Support\ServiceProvider;
 use Saccharine\Templates\Support\TemplateDriverRegistry;
+use Saccharine\Templates\Support\AmbientContextRegistry;
 
 class TemplatesServiceProvider extends ServiceProvider
 {
@@ -21,8 +22,21 @@ class TemplatesServiceProvider extends ServiceProvider
             return $registry;
         });
 
+        $this->app->singleton(AmbientContextRegistry::class, function () {
+            $registry = new AmbientContextRegistry();
+
+            foreach (config('templates.ambient_providers', []) as $namespace => $provider) {
+                $registry->register((string) $namespace, $provider);
+            }
+
+            return $registry;
+        });
+
         $this->app->singleton(TemplateEngine::class, function ($app) {
-            return new TemplateEngine($app->make(TemplateDriverRegistry::class));
+            return new TemplateEngine(
+                $app->make(TemplateDriverRegistry::class),
+                $app->make(AmbientContextRegistry::class),
+            );
         });
 
         $this->app->singleton(TemplateVersionManager::class);
