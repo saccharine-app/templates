@@ -39,7 +39,11 @@ class TemplatesServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->singleton(TemplateVersionManager::class);
+        $this->app->singleton(TemplateVersionManager::class, function ($app) {
+            return new TemplateVersionManager(
+                $app->make(TemplateDriverRegistry::class),
+            );
+        });
     }
 
     public function boot(): void

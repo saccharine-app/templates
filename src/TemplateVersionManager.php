@@ -5,13 +5,22 @@ namespace Saccharine\Templates;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Saccharine\Templates\Contracts\ValidatableDriverInterface;
 use Saccharine\Templates\Events\TemplateVersionPublished;
 use Saccharine\Templates\Exceptions\ImmutableTemplateVersionException;
+use Saccharine\Templates\Exceptions\TemplateValidationException;
 use Saccharine\Templates\Models\Template;
 use Saccharine\Templates\Models\TemplateVersion;
+use Saccharine\Templates\Support\TemplateDriverRegistry;
 
 class TemplateVersionManager
 {
+    public function __construct(
+        protected ?TemplateDriverRegistry $driverRegistry = null,
+    ) {
+        $this->driverRegistry ??= app(TemplateDriverRegistry::class);
+    }
+
     /**
      * Create a new draft version with the next sequential version_number.
      *
@@ -57,6 +66,8 @@ class TemplateVersionManager
             throw ImmutableTemplateVersionException::mustBeDraft($draft);
         }
 
+        $this->validateDraft($draft);
+
         $effectiveAt = $effectiveFrom ? Carbon::instance($effectiveFrom) : now();
 
         $published = DB::transaction(function () use ($draft, $effectiveAt): TemplateVersion {
@@ -90,6 +101,25 @@ class TemplateVersionManager
         TemplateVersionPublished::dispatch($published);
 
         return $published;
+    }
+
+    protected function validateDraft(TemplateVersion $draft): void
+    {
+        if (! $this->driverRegistry->has($draft->driver)) {
+            return;
+        }
+
+        $driver = $this->driverRegistry->get($draft->driver);
+
+        if (! $driver instanceof ValidatableDriverInterface) {
+            return;
+        }
+
+        $errors = $driver->validate($draft);
+
+        if ($errors !== []) {
+            throw TemplateValidationException::forVersion($draft, $errors);
+        }
     }
 
     /**
