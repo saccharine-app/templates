@@ -129,6 +129,7 @@ class TemplateVersionManager
         $effectiveAt = $effectiveFrom ? Carbon::instance($effectiveFrom) : now();
 
         $restored = DB::transaction(function () use ($target, $effectiveAt): TemplateVersion {
+            $target = $target->fresh();
             $current = $target->template->activeVersion($effectiveAt);
 
             if ($current && $current->id !== $target->id) {
