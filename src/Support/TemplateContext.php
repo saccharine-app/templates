@@ -39,7 +39,17 @@ class TemplateContext
         $incoming = $other instanceof self ? $other->slots : $other;
 
         foreach ($incoming as $namespace => $value) {
-            $clone->slots[(string) $namespace] = $value;
+            $key = (string) $namespace;
+
+            if (
+                array_key_exists($key, $clone->slots)
+                && is_array($clone->slots[$key])
+                && is_array($value)
+            ) {
+                $clone->slots[$key] = array_replace_recursive($clone->slots[$key], $value);
+            } else {
+                $clone->slots[$key] = $value;
+            }
         }
 
         return $clone;
