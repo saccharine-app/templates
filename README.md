@@ -96,14 +96,14 @@ $outputs =$engine->renderMany(
 );
 ```
 
-
 ### Managing Template Versions
 
 ```php
 use Saccharine\Templates\Models\Template;
 use Saccharine\Templates\TemplateVersionManager;
 
-$manager = app(TemplateVersionManager::class);$template = Template::where('key', 'doc.contract')->firstOrFail();
+$manager = app(TemplateVersionManager::class);
+$template = Template::where('key', 'doc.contract')->firstOrFail();
 
 $draft = $manager->createDraft($template, [
     'driver' => 'blade',
@@ -115,7 +115,8 @@ $v1 = $manager->publish($draft);
 
 // Clone a published version to safely iterate on a new draft
 $v2Draft = $manager->cloneAsDraft($v1);
-$v2Draft->update(['content' => '<h1>Contract v2</h1>']);$v2 = $manager->publish($v2Draft, effectiveFrom: now()->addDays(7));
+$v2Draft->update(['content' => '<h1>Contract v2</h1>']);
+$v2 = $manager->publish($v2Draft, effectiveFrom: now()->addDays(7));
 
 // Roll back by cloning v1 forward as v3 (preserves append-only audit history)
 $v3 = $manager->rollback($v1);
