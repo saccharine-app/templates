@@ -40,8 +40,8 @@ it('closes out the previous active version and dispatches an event when publishi
     $manager = app(TemplateVersionManager::class);
     $template = Template::create(['name' => 'Contract', 'key' => 'doc.contract']);
 
-    $t1 = now()->subDay();
-    $t2 = now();
+    $t1 = now()->subDay()->startOfSecond();
+    $t2 = now()->startOfSecond();
 
     $v1 = $manager->publish($manager->createDraft($template, ['content' => 'v1']), $t1);
     $v2 = $manager->publish($manager->createDraft($template, ['content' => 'v2']), $t2);
