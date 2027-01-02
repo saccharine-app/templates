@@ -3,8 +3,9 @@
 namespace Saccharine\Templates;
 
 use Illuminate\Support\ServiceProvider;
-use Saccharine\Templates\Support\TemplateDriverRegistry;
 use Saccharine\Templates\Support\AmbientContextRegistry;
+use Saccharine\Templates\Support\TemplateAuthorizer;
+use Saccharine\Templates\Support\TemplateDriverRegistry;
 
 class TemplatesServiceProvider extends ServiceProvider
 {
@@ -32,16 +33,20 @@ class TemplatesServiceProvider extends ServiceProvider
             return $registry;
         });
 
+        $this->app->singleton(TemplateAuthorizer::class, fn () => new TemplateAuthorizer());
+
         $this->app->singleton(TemplateEngine::class, function ($app) {
             return new TemplateEngine(
                 $app->make(TemplateDriverRegistry::class),
                 $app->make(AmbientContextRegistry::class),
+                $app->make(TemplateAuthorizer::class),
             );
         });
 
         $this->app->singleton(TemplateVersionManager::class, function ($app) {
             return new TemplateVersionManager(
                 $app->make(TemplateDriverRegistry::class),
+                $app->make(TemplateAuthorizer::class),
             );
         });
     }

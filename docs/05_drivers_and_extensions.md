@@ -5,7 +5,7 @@ description: Extend Saccharine Templates with custom text or binary drivers, pre
 sectionTitle: Extending & Integrations
 order: 5
 package: templates
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Custom Drivers, Validation & Filament
@@ -14,12 +14,62 @@ updated: 2027-01-01
 
 ---
 
-## Built-In Drivers
+## Built-In & Opt-In Drivers
 
-| Key | Class | `isTextBased()` | Behavior |
-| :--- | :--- | :---: | :--- |
-| `blade` | `BladeTemplateDriver` | `true` | Compiles `$version->content` with `Blade::render()` using `$context->toArray()`. |
-| `markdown` | `MarkdownTemplateDriver` | `true` | Compiles `$version->content` with `Blade::render()`, then renders HTML via `Str::markdown()`. |
+| Key | Class | `isTextBased()` | Requirement | Behavior |
+| :--- | :--- | :---: | :--- | :--- |
+| `blade` | `BladeTemplateDriver` | `true` | Core | Compiles `$version->content` with `Blade::render()` using `$context->toArray()`. |
+| `markdown` | `MarkdownTemplateDriver` | `true` | Core | Compiles `$version->content` with `Blade::render()`, then renders HTML via `Str::markdown()`. |
+| `twig` | `TwigTemplateDriver` | `true` | `twig/twig` | Sandboxed Twig 3 engine with strict allowlists, `strict_variables`, and line-numbered pre-publish validation. |
+| `docx` | `DocxTemplateDriver` | `false` | `phpoffice/phpword` | Hydrates `.docx` `${key.path}` placeholders and repeating table rows (`clone_rows`), returning `.docx` bytes. |
+| `xlsx` | `XlsxTemplateDriver` | `false` | `phpoffice/phpspreadsheet` | Hydrates `.xlsx` `${key.path}` cells while preserving numeric types and Excel formulas, returning `.xlsx` bytes. |
+
+---
+
+## Opt-In Sandboxed Twig Driver
+
+The `TwigTemplateDriver` lets non-developer managers author templates with `if` / `for` loops and formatting filters safely, without exposing PHP execution. Install Twig and enable the driver in `config/templates.php`:
+
+```bash
+composer require twig/twig
+```
+
+```php
+// config/templates.php
+'drivers' => [
+    'blade' => \Saccharine\Templates\Drivers\BladeTemplateDriver::class,
+    'markdown' => \Saccharine\Templates\Drivers\MarkdownTemplateDriver::class,
+    'twig' => \Saccharine\Templates\Drivers\TwigTemplateDriver::class,
+],
+```
+
+`TwigTemplateDriver` enforces `Twig\Sandbox\SecurityPolicy` globally (blocking tags like `include`/`extends`, functions like `constant`/`dump`, and filters like `raw`) and sets `strict_variables => true` by default. Customize the allowlist under `config('templates.twig')`. Because it implements `ValidatableDriverInterface`, syntax errors and disallowed tags/filters/functions are rejected at publish time with line-numbered errors.
+
+---
+
+## Opt-In Office Drivers (`.docx` & `.xlsx`)
+
+Allow business users to edit wording or pricing sheets in Microsoft Word or Excel and upload the binary asset directly:
+
+```bash
+composer require phpoffice/phpword        # For DocxTemplateDriver (.docx)
+composer require phpoffice/phpspreadsheet # For XlsxTemplateDriver (.xlsx)
+```
+
+Register either or both drivers in `config/templates.php` or `TemplateDriverRegistry`:
+
+```php
+'drivers' => [
+    'blade' => \Saccharine\Templates\Drivers\BladeTemplateDriver::class,
+    'markdown' => \Saccharine\Templates\Drivers\MarkdownTemplateDriver::class,
+    'docx' => \Saccharine\Templates\Drivers\DocxTemplateDriver::class,
+    'xlsx' => \Saccharine\Templates\Drivers\XlsxTemplateDriver::class,
+],
+```
+
+* **Word (`.docx`):** Replaces `${key.path}` tokens using `$context->toFlatArray()`. For repeating table rows, set `$version->meta['clone_rows'] = ['items' => 'item.name']` to call `TemplateProcessor::cloneRowAndSetValues()` automatically.
+* **Excel (`.xlsx`):** Replaces `${key.path}` tokens across all worksheets, skips formula cells starting with `=`, and preserves numeric cell types when a cell contains a single numeric placeholder so downstream `SUM()`/`AVERAGE()` formulas recalculate accurately.
+* **Pre-publish validation:** Both drivers implement `ValidatableDriverInterface` and `AcceptsUploadedAssetsInterface`, verifying the uploaded file opens cleanly and flagging unknown `${...}` placeholders whenever the version's resolver implements `DocumentedContextResolverInterface`.
 
 ---
 
@@ -133,6 +183,7 @@ All failure modes throw explicit domain exceptions under `Saccharine\Templates\E
 | `InvalidContextResolverException` | `InvalidArgumentException` | `template_versions.resolver_class` resolves to a class that does not implement `ContextResolverInterface`. |
 | `ImmutableTemplateVersionException` | `RuntimeException` | Attempting to modify payload fields on a published/archived version, delete a non-draft version, or call `publish()` on a non-draft version. |
 | `TemplateValidationException` | `RuntimeException` | A `ValidatableDriverInterface` returned validation errors during `TemplateVersionManager::publish()`. Exposes `public readonly TemplateVersion $version` and `public readonly array $errors`. |
+| `UnauthorizedTemplateActionException` | `AuthorizationException` | Permission enforcement is enabled and the actor lacks the required Gate ability (e.g. `templates.manage-code`) or violated dual-approval rules. |
 
 Additionally, requesting an unregistered driver key from `TemplateDriverRegistry::get()` throws `InvalidArgumentException`.
 

@@ -4,7 +4,7 @@ A headless, format-agnostic template versioning, context resolution, and hydrati
 
 Saccharine Templates extracts the shared templating lifecycle—drafts, temporal effective dates, immutable published history, reusable data resolvers, lazy ambient providers, and pluggable rendering drivers—into a lightweight core package. It serves as the foundational layer for channel-specific packages (such as `saccharine/documents` for PDFs and e-signature envelopes) as well as process orchestrators like `saccharine/bpmn`.
 
-* **Status:** `v0.1.0-alpha` — Active early development. The database schema, APIs, and interfaces are subject to change without notice and are not yet recommended for production environments.
+* **Status:** `v0.2.0-alpha` — Active early development. The database schema, APIs, and interfaces are subject to change without notice and are not yet recommended for production environments.
 
 ---
 
@@ -54,8 +54,9 @@ $output = $engine->renderByKey('doc.contract', input: ['client' => ['name' => 'A
 ## Key Features
 
 * **Temporal & Immutable Versioning:** Separates stable `Template` containers from `TemplateVersion` records with `draft`, `published`, and `archived` states, `effective_from`/`effective_until` windows, and model-level immutability guardrails.
-* **Transactional Lifecycle Manager:** `TemplateVersionManager` handles sequential drafts, cloning, pre-publish driver validation, transactional publishing (auto-closing overlapping active versions), archiving, and append-only or in-place rollbacks, dispatching `TemplateVersionPublished`.
-* **Pluggable & Validatable Drivers:** Ships with `blade` and `markdown` drivers while exposing `TemplateDriverRegistry` and `ValidatableDriverInterface` for custom text or binary drivers (e.g., `fillable_pdf`, `.docx`, `.xlsx`).
+* **Transactional Lifecycle Manager & Events:** `TemplateVersionManager` handles sequential drafts, cloning, pre-publish driver validation, transactional publishing (auto-closing overlapping active versions), archiving, and append-only or in-place rollbacks—dispatching `TemplateVersionPublished`, `TemplateVersionArchived`, and `TemplateRendered`.
+* **Safe Drafts & Permission Gates:** Opt-in Gate/Policy enforcement (`TemplateAuthorizer`, `TemplateVersionPolicy`) restricts code-executing drivers (`blade`, `markdown`) to developers and supports dual-control publish approval without breaking headless queue workers.
+* **Pluggable, Sandboxed & Office Drivers:** Ships with `blade` and `markdown` core drivers plus opt-in sandboxed `twig`, Word (`.docx`), and Excel (`.xlsx`) drivers—all supporting `ValidatableDriverInterface` and custom registration via `TemplateDriverRegistry`.
 * **Composable Data Contexts:** `TemplateContext` supports nested arrays (`toArray()`), dot-notation flattening (`toFlatArray()`), immutable recursive `merge()`, and `spatie/laravel-data` / `Arrayable` normalization.
 * **Reusable & Self-Documenting Resolvers:** Bind `ContextResolverInterface` (or `DocumentedContextResolverInterface`) to a version so headless callers only pass lightweight record pointers.
 * **Lazy Ambient Context & Batch Memoization:** Register global default slots via `AmbientContextRegistry` (evaluated only when requested, never overriding explicit data) and hydrate template packets in a single memoized pass with `renderMany()`.

@@ -14,9 +14,11 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Saccharine\Templates\Contracts\AcceptsUploadedAssetsInterface;
 use Saccharine\Templates\Filament\Resources\TemplateResource\Pages;
 use Saccharine\Templates\Models\Template;
 use Saccharine\Templates\Models\TemplateCategory;
+use Saccharine\Templates\Support\TemplateAuthorizer;
 use Saccharine\Templates\Support\TemplateDriverRegistry;
 
 class TemplateResource extends Resource
@@ -88,7 +90,20 @@ class TemplateResource extends Resource
                                     ->required(),
 
                                 Forms\Components\Select::make('driver')
-                                    ->options(fn () => $registry->options())
+                                    ->options(function () use ($registry): array {
+                                        $options = $registry->options();
+                                        $authorizer = app(TemplateAuthorizer::class);
+
+                                        if (! $authorizer->isEnforced() || $authorizer->canManageCodeDriver()) {
+                                            return $options;
+                                        }
+
+                                        return array_filter(
+                                            $options,
+                                            fn (string $label, string $key): bool => ! $authorizer->isCodeDriver($key),
+                                            ARRAY_FILTER_USE_BOTH,
+                                        );
+                                    })
                                     ->default(config('templates.default_driver', 'blade'))
                                     ->required()
                                     ->live(),
@@ -113,7 +128,19 @@ class TemplateResource extends Resource
                                 Forms\Components\FileUpload::make('asset_path')
                                     ->label('Template Asset File')
                                     ->directory('templates')
-                                    ->acceptedFileTypes(['application/pdf'])
+                                    ->acceptedFileTypes(function (Get $get) use ($registry): array {
+                                        $driverKey = $get('driver');
+
+                                        if ($driverKey && $registry->has($driverKey)) {
+                                            $driver = $registry->get($driverKey);
+
+                                            if ($driver instanceof AcceptsUploadedAssetsInterface) {
+                                                return $driver->acceptedMimeTypes();
+                                            }
+                                        }
+
+                                        return ['application/pdf'];
+                                    })
                                     ->maxSize(10240)
                                     ->visible(fn (Get $get) => $get('driver') && $registry->has($get('driver')) && ! $registry->get($get('driver'))->isTextBased())
                                     ->columnSpanFull(),

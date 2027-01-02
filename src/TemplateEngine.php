@@ -3,13 +3,16 @@
 namespace Saccharine\Templates;
 
 use DateTimeInterface;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Saccharine\Templates\Contracts\ContextResolverInterface;
+use Saccharine\Templates\Events\TemplateRendered;
 use Saccharine\Templates\Exceptions\InvalidContextResolverException;
 use Saccharine\Templates\Exceptions\NoActiveVersionException;
 use Saccharine\Templates\Exceptions\TemplateNotFoundException;
 use Saccharine\Templates\Models\Template;
 use Saccharine\Templates\Models\TemplateVersion;
 use Saccharine\Templates\Support\AmbientContextRegistry;
+use Saccharine\Templates\Support\TemplateAuthorizer;
 use Saccharine\Templates\Support\TemplateContext;
 use Saccharine\Templates\Support\TemplateDriverRegistry;
 
@@ -18,8 +21,10 @@ class TemplateEngine
     public function __construct(
         protected TemplateDriverRegistry $registry,
         protected ?AmbientContextRegistry $ambientRegistry = null,
+        protected ?TemplateAuthorizer $authorizer = null,
     ) {
         $this->ambientRegistry ??= app(AmbientContextRegistry::class);
+        $this->authorizer ??= app(TemplateAuthorizer::class);
     }
 
     /**
@@ -36,10 +41,13 @@ class TemplateEngine
         ?DateTimeInterface $asOf = null,
         ?string $versionId = null,
         ?array $ambientSlots = null,
+        ?Authenticatable $actor = null,
     ): string {
+        $this->authorizer->authorizeHistoricalRender($asOf, $actor);
+
         $version = $this->resolveVersionByKey($key, $asOf, $versionId);
 
-        return $this->renderVersion($version, $context, $input, $ambientSlots);
+        return $this->renderVersionInternal($version, $context, $input, $ambientSlots, $key);
     }
 
     /**
@@ -57,25 +65,33 @@ class TemplateEngine
         array $input = [],
         ?DateTimeInterface $asOf = null,
         ?array $ambientSlots = null,
+        ?Authenticatable $actor = null,
     ): array {
+        $this->authorizer->authorizeHistoricalRender($asOf, $actor);
+
         $results = [];
         $resolverCache = [];
         $ambientCache = [];
 
         foreach ($keys as $key) {
             $version = $this->resolveVersionByKey($key, $asOf);
+            $slots = $ambientSlots ?? $this->versionAmbientSlots($version);
             $context = $this->resolveContextForBatch(
                 $version,
                 $sharedContext,
                 $input,
                 $resolverCache,
-                $ambientSlots,
+                $slots,
                 $ambientCache,
             );
 
-            $results[$key] = $this->registry
-                ->get($version->driver)
-                ->render($version, $context);
+            $results[$key] = $this->executeDriver(
+                driver: $version->driver,
+                render: fn (): string => $this->registry->get($version->driver)->render($version, $context),
+                version: $version,
+                templateKey: $key,
+                ambientSlots: $slots,
+            );
         }
 
         return $results;
@@ -93,17 +109,11 @@ class TemplateEngine
         array $input = [],
         ?array $ambientSlots = null,
     ): string {
-        $resolved = $context ?? $this->resolveContext($version, $input);
-        $slots = $ambientSlots ?? $this->versionAmbientSlots($version);
+        $templateKey = $version->relationLoaded('template')
+            ? $version->template?->key
+            : $version->template()->value('key');
 
-        if ($slots !== []) {
-            $ambient = $this->ambientRegistry->resolveContext($slots, $input);
-            $resolved = $ambient->merge($resolved);
-        }
-
-        return $this->registry
-            ->get($version->driver)
-            ->render($version, $resolved);
+        return $this->renderVersionInternal($version, $context, $input, $ambientSlots, $templateKey);
     }
 
     /**
@@ -128,9 +138,70 @@ class TemplateEngine
             $resolvedContext = $ambient->merge($resolvedContext);
         }
 
-        return $this->registry
-            ->get($driver)
-            ->renderRaw($source, $resolvedContext);
+        return $this->executeDriver(
+            driver: $driver,
+            render: fn (): string => $this->registry->get($driver)->renderRaw($source, $resolvedContext),
+            version: null,
+            templateKey: null,
+            ambientSlots: array_values($ambientSlots),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  array<int, string>|null  $ambientSlots
+     */
+    protected function renderVersionInternal(
+        TemplateVersion $version,
+        ?TemplateContext $context,
+        array $input,
+        ?array $ambientSlots,
+        ?string $templateKey,
+    ): string {
+        $resolved = $context ?? $this->resolveContext($version, $input);
+        $slots = $ambientSlots ?? $this->versionAmbientSlots($version);
+
+        if ($slots !== []) {
+            $ambient = $this->ambientRegistry->resolveContext($slots, $input);
+            $resolved = $ambient->merge($resolved);
+        }
+
+        return $this->executeDriver(
+            driver: $version->driver,
+            render: fn (): string => $this->registry->get($version->driver)->render($version, $resolved),
+            version: $version,
+            templateKey: $templateKey,
+            ambientSlots: $slots,
+        );
+    }
+
+    /**
+     * @param  callable(): string  $render
+     * @param  array<int, string>  $ambientSlots
+     */
+    protected function executeDriver(
+        string $driver,
+        callable $render,
+        ?TemplateVersion $version,
+        ?string $templateKey,
+        array $ambientSlots,
+    ): string {
+        $startedAt = hrtime(true);
+        $output = $render();
+        $durationMs = round((hrtime(true) - $startedAt) / 1_000_000, 3);
+
+        if (config('templates.events.dispatch_rendered', true)) {
+            TemplateRendered::dispatch(
+                $driver,
+                $version,
+                $templateKey,
+                $durationMs,
+                strlen($output),
+                $ambientSlots,
+            );
+        }
+
+        return $output;
     }
 
     protected function resolveVersionByKey(
@@ -178,7 +249,7 @@ class TemplateEngine
     /**
      * @param  array<string, mixed>  $input
      * @param  array<string, TemplateContext>  $resolverCache
-     * @param  array<int, string>|null  $ambientSlots
+     * @param  array<int, string>  $slots
      * @param  array<string, mixed>  $ambientCache
      */
     protected function resolveContextForBatch(
@@ -186,7 +257,7 @@ class TemplateEngine
         ?TemplateContext $sharedContext,
         array $input,
         array &$resolverCache,
-        ?array $ambientSlots,
+        array $slots,
         array &$ambientCache,
     ): TemplateContext {
         $resolverClass = $version->resolver_class;
@@ -204,8 +275,6 @@ class TemplateEngine
                 ? $sharedContext->merge($resolverCache[$cacheKey])
                 : $resolverCache[$cacheKey];
         }
-
-        $slots = $ambientSlots ?? $this->versionAmbientSlots($version);
 
         if ($slots === []) {
             return $base;

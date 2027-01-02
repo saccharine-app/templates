@@ -5,7 +5,7 @@ description: Manage template drafts, temporal effective windows, immutable publi
 sectionTitle: Core Concepts
 order: 3
 package: templates
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Versioning & Lifecycle
@@ -143,19 +143,71 @@ $preview = $engine->renderByKey(
 
 ---
 
-## Listening to Lifecycle Events
+## Listening to Lifecycle & Render Events
 
-`Saccharine\Templates\Events\TemplateVersionPublished` is dispatched whenever a version is published or rolled back. It carries a `public readonly TemplateVersion $version` property and uses `Dispatchable` and `SerializesModels`:
+`saccharine/templates` dispatches three domain events under `Saccharine\Templates\Events`:
+
+| Event | Trigger | Payload |
+| :--- | :--- | :--- |
+| `TemplateVersionPublished` | `TemplateVersionManager::publish()` or `rollback()` | `public readonly TemplateVersion $version` |
+| `TemplateVersionArchived` | `TemplateVersionManager::archive()` or in-place `rollback(cloneForward: false)` | `public readonly TemplateVersion $version` |
+| `TemplateRendered` | `TemplateEngine::renderRaw()`, `renderVersion()`, `renderByKey()`, and once per key in `renderMany()` | `driver`, `version`, `templateKey`, `durationMs`, `outputBytes`, `ambientSlots` |
 
 ```php
 use Illuminate\Support\Facades\Event;
+use Saccharine\Templates\Events\TemplateRendered;
+use Saccharine\Templates\Events\TemplateVersionArchived;
 use Saccharine\Templates\Events\TemplateVersionPublished;
 
 Event::listen(TemplateVersionPublished::class, function (TemplateVersionPublished $event) {
     logger()->info('Published template version', [
         'template' => $event->version->template->key,
         'version' => $event->version->version_number,
-        'effective_from' => $event->version->effective_from?->toIso8601String(),
+    ]);
+});
+
+Event::listen(TemplateVersionArchived::class, function (TemplateVersionArchived $event) {
+    logger()->info('Archived template version', ['version_id' => $event->version->id]);
+});
+
+Event::listen(TemplateRendered::class, function (TemplateRendered $event) {
+    logger()->debug('Rendered template', [
+        'key' => $event->templateKey,
+        'driver' => $event->driver,
+        'duration_ms' => $event->durationMs,
+        'bytes' => $event->outputBytes,
     ]);
 });
 ```
+
+To suppress `TemplateRendered` in ultra-high-throughput render loops, set `events.dispatch_rendered` to `false` in `config/templates.php`.
+
+---
+
+## Safe Drafts & Permission Gates
+
+Authorization enforcement is **opt-in** (`permissions.enforce => false` by default) so headless queue workers, CLI commands, and BPMN activities continue working without an authenticated user.
+
+When enabled in `config/templates.php`, `TemplateAuthorizer` evaluates Laravel Gates before sensitive operations and throws `UnauthorizedTemplateActionException` (an `AuthorizationException` subclass) on failure:
+
+```php
+'permissions' => [
+    'enforce' => true,
+    'code_drivers' => ['blade', 'markdown'],
+    'require_dual_approval' => true,
+    'abilities' => [
+        'manage_code_templates' => 'templates.manage-code',
+        'publish' => 'templates.publish',
+        'archive' => 'templates.archive',
+        'rollback' => 'templates.rollback',
+        'render_historical' => 'templates.render-historical',
+    ],
+],
+```
+
+### Restricting Code-Executing Drivers & Dual Approval
+
+* **Code-driver protection:** Drivers listed in `code_drivers` (default `['blade', 'markdown']`) require the `templates.manage-code` ability when creating or cloning drafts. Non-developers can safely author sandboxed `twig`, `docx`, or `xlsx` drafts while being blocked from raw Blade execution. Filament's `TemplateResource` also hides `code_drivers` from the driver dropdown for unauthorized users.
+* **Dual-control approval:** When `createDraft()` or `cloneAsDraft()` runs with an authenticated user (or explicit `actor: $user`), the author's ID is recorded in `meta['authored_by']`. With `require_dual_approval => true`, `publish()` blocks the original author from self-publishing and records the reviewer in `meta['published_by']`.
+* **Headless bypass:** Trusted background jobs can bypass user gates explicitly with `$manager->withoutAuthorization(fn () => ...)`.
+* **Laravel Policy:** Register `Saccharine\Templates\Policies\TemplateVersionPolicy` if you want standard `$user->can('publish', $version)` or Filament Shield checks.
